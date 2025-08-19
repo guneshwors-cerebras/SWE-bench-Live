@@ -8,6 +8,7 @@ from typing import Optional
 # import sys
 # sys.path.append("../")
 from utils import (
+    get_old_contents,
     extract_patches,
     extract_problem_statement_and_hints,
     Repo,
@@ -31,7 +32,8 @@ def create_instance(repo: Repo, pull: dict) -> dict:
         test_patch (str): test suite as .patch (apply to base commit),
     }
     """
-    patch, test_patch = extract_patches(pull, repo)
+    patch, test_patch, modified_files = extract_patches(pull, repo)
+    old_contents = get_old_contents(pull, repo, modified_files)
     problem_statement, hint_text, all_hint_text, commit_urls = extract_problem_statement_and_hints(pull, repo)
     return {
         "repo": repo.full_name,
@@ -41,6 +43,7 @@ def create_instance(repo: Repo, pull: dict) -> dict:
         ),
         "issue_numbers": pull["resolved_issues"],
         "base_commit": pull["base"]["sha"],
+        "old_contents": old_contents,
         "patch": patch,
         "test_patch": test_patch,
         "problem_statement": problem_statement,

@@ -9,7 +9,7 @@ import urllib3
 from dateutil import parser
 from bs4 import BeautifulSoup
 from typing import Callable, Iterator, Optional
-from unidiff import PatchSet
+from unidiff import PatchSet, PatchedFile
 from urllib.error import URLError
 from http.client import RemoteDisconnected
 
@@ -387,6 +387,23 @@ def wrapped_requests_get(url: str, max_retries: int = 10) -> requests.Response:
                 print(f"❗️ 📢 Still got connection error after {max_retries} attempts")
                 return None
 
+def get_content_from_url(url: str) -> str:
+    """Helper to get file content from URL, returns empty string on failure"""
+    try:
+        response = wrapped_requests_get(url)
+        if response is not None and response.status_code == 200:
+            return response.text
+        else:
+            # Handle None response or non-200 status codes
+            if response is None:
+                logger.warning(f"Failed to fetch content from {url}, status: No response")
+            else:
+                logger.warning(f"Failed to fetch content from {url}, status: {response.status_code}")
+            return ""
+    except Exception as e:
+        logger.error(f"Error fetching content from {url}: {e}")
+        return ""
+
 def extract_patches(pull: dict, repo: Repo) -> tuple[str, str]:
     """
     Get patch and test patch from PR
@@ -402,6 +419,7 @@ def extract_patches(pull: dict, repo: Repo) -> tuple[str, str]:
     patch = wrapped_requests_get(pull["diff_url"]).text
     patch_test = ""
     patch_fix  = ""
+    patchfiles = []
     for hunk in PatchSet(patch):
         if any(
             test_word in hunk.path for test_word in
@@ -410,7 +428,52 @@ def extract_patches(pull: dict, repo: Repo) -> tuple[str, str]:
             patch_test += str(hunk)
         else:
             patch_fix += str(hunk)
-    return patch_fix, patch_test
+        patchfiles.append(hunk)
+
+    return patch_fix, patch_test, patchfiles
+
+def get_old_contents(pull: dict, repo: Repo, patchfiles: list[PatchedFile]) -> dict[str, str]:
+    """
+    Get old contents of modified files from the repository
+
+    Args:
+        pull (dict): PR dictionary object from GitHub
+        repo (Repo): Repo object
+        patchfiles (list): list of PatchedFile objects
+    Return:
+        old_contents (dict): dictionary with file paths as keys and file contents as values
+    """
+    old_contents = {}
+    base_commit = pull["base"]["sha"]
+
+    for patchfile in patchfiles:
+        file_path = patchfile.path
+
+        if patchfile.is_added_file:
+            # If the file is added, there are no old contents
+            old_contents[file_path] = ""
+        elif patchfile.is_removed_file:
+            # If the file is removed, fetch the old contents from the base commit
+            url = f"https://raw.githubusercontent.com/{repo.full_name}/{base_commit}/{file_path}"
+            old_contents[file_path] = get_content_from_url(url)
+            if old_contents[file_path] == "":
+                logger.error("removed")
+        elif patchfile.is_rename:
+            # If the file is renamed, fetch from the original path
+            # Note: renamed files can also be modified, so we use source_file without the prefix "a"
+            old_file_path = patchfile.source_file.removeprefix("a")
+            url = f"https://raw.githubusercontent.com/{repo.full_name}/{base_commit}/{old_file_path}"
+            old_contents[file_path] = get_content_from_url(url)
+            if old_contents[file_path] == "":
+                logger.error(f"rename {file_path} to {old_file_path} failed")
+        else:
+            # For modified files, fetch the old contents from the base commit
+            url = f"https://raw.githubusercontent.com/{repo.full_name}/{base_commit}/{file_path}"
+            old_contents[file_path] = get_content_from_url(url)
+            if old_contents[file_path] == "":
+                logger.error("modified")
+
+    return old_contents
 
 
 ### MARK: Repo Specific Parsing Functions ###
