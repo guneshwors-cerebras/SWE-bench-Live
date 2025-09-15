@@ -26,4 +26,7 @@ mkdir -p job_status
     --path-tasks pypi_output/tasks \
     --output-dir pypi_output/split_jobs
 
-python swe_task_crawling/merge_tasks.py -o pypi_output/raw_tasks.jsonl
+
+python swe_task_crawling/merge_tasks.py \
+  pypi_output/tasks \
+  -o pypi_output/raw_tasks.jsonl

@@ -256,7 +256,7 @@ class Repo:
     def get_issue(self, issue_number: int) -> dict:
         """
         Wrapper for API call to get a single issue
-        
+
         Args:
             issue_number (int): number of issue to return
         """
@@ -432,7 +432,7 @@ def extract_patches(pull: dict, repo: Repo) -> tuple[str, str]:
 
     return patch_fix, patch_test, patchfiles
 
-def get_old_contents(pull: dict, repo: Repo, patchfiles: list[PatchedFile]) -> dict[str, str]:
+def get_old_contents(pull: dict, repo: Repo, patchfiles: list[PatchedFile]) -> list[dict]:
     """
     Get old contents of modified files from the repository
 
@@ -441,37 +441,37 @@ def get_old_contents(pull: dict, repo: Repo, patchfiles: list[PatchedFile]) -> d
         repo (Repo): Repo object
         patchfiles (list): list of PatchedFile objects
     Return:
-        old_contents (dict): dictionary with file paths as keys and file contents as values
+        old_contents (list): list of dictionaries with 'filename' and 'contents' keys
     """
-    old_contents = {}
+    old_contents = []
     base_commit = pull["base"]["sha"]
 
     for patchfile in patchfiles:
         file_path = patchfile.path
+        contents = ""
 
         if patchfile.is_added_file:
             # If the file is added, there are no old contents
-            old_contents[file_path] = ""
+            contents = ""
         elif patchfile.is_removed_file:
             # If the file is removed, fetch the old contents from the base commit
             url = f"https://raw.githubusercontent.com/{repo.full_name}/{base_commit}/{file_path}"
-            old_contents[file_path] = get_content_from_url(url)
-            if old_contents[file_path] == "":
-                logger.error("removed")
+            contents = get_content_from_url(url)
         elif patchfile.is_rename:
             # If the file is renamed, fetch from the original path
-            # Note: renamed files can also be modified, so we use source_file without the prefix "a"
-            old_file_path = patchfile.source_file.removeprefix("a")
+            # Note: renamed files can also be modified, so we use source_file without the prefix "a/"
+            old_file_path = patchfile.source_file[2:] if patchfile.source_file.startswith("a/") else patchfile.source_file
             url = f"https://raw.githubusercontent.com/{repo.full_name}/{base_commit}/{old_file_path}"
-            old_contents[file_path] = get_content_from_url(url)
-            if old_contents[file_path] == "":
-                logger.error(f"rename {file_path} to {old_file_path} failed")
+            contents = get_content_from_url(url)
         else:
             # For modified files, fetch the old contents from the base commit
             url = f"https://raw.githubusercontent.com/{repo.full_name}/{base_commit}/{file_path}"
-            old_contents[file_path] = get_content_from_url(url)
-            if old_contents[file_path] == "":
-                logger.error("modified")
+            contents = get_content_from_url(url)
+
+        old_contents.append({
+            "filename": file_path,
+            "contents": contents
+        })
 
     return old_contents
 
