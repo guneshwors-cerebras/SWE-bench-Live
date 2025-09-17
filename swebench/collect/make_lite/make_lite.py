@@ -9,7 +9,9 @@ from criteria import (
     leq_n_hunks,
     leq_n_words,
 )
-from datasets import load_dataset, disable_caching, DatasetDict
+from datasets import load_dataset, disable_caching, DatasetDict, IterableDatasetDict, Dataset
+import itertools
+import os
 
 disable_caching()
 
@@ -46,43 +48,69 @@ def filter_patch_test(instance):
     return True
 
 
-def apply_filters(dset, filters, name=""):
-    print(f"Starting with {len(dset)} instances", end="")
+def apply_filters_streaming(dset, filters, name=""):
+    print(f"Applying filters to streaming dataset", end="")
     if name:
         print(f" for {name}.")
     else:
         print(".")
     for _filter in filters:
-        dset = dset.filter(_filter, desc=f"Applying {_filter.__name__}")
-        print(f"After filtering {len(dset)}.")
+        dset = dset.filter(_filter)
+        print(f"Applied filter: {_filter.__name__}")
     return dset
 
 
-def take_subset(dset, n, name=""):
-    dset = dset.sort("instance_id")
-    print(f"Starting with {len(dset)} instances", end="")
+def take_subset_streaming(dset, n, name="", seed=42):
+    print(f"Taking subset of {n} instances", end="")
     if name:
         print(f" for {name}.")
     else:
         print(".")
-    dset = dset.shuffle(seed=42).select(range(n))
-    print(f"Sampled {len(dset)} instances.")
-    return dset
+
+    # For streaming datasets, we need to collect instances first
+    dset = dset.shuffle(seed=seed)
+
+    # Take first n instances
+    instances = list(itertools.islice(dset, n))
+    print(f"Sampled {len(instances)} instances.")
+
+    return instances
 
 
 if __name__ == "__main__":
-    # Load the dataset
-    dev = load_dataset("SWE-bench/SWE-bench")["dev"]
-    test = load_dataset("SWE-bench/SWE-bench")["test"]
+    # Load the local dataset in streaming mode
+    data_files = "/net/extradisks0/srv/nfs/guneshwors-extra-data/github_diff/raw_tasks_with_metadata_restructured.jsonl"  # Update this path
 
-    test = apply_filters(
-        test, [filter_problem_statement, filter_patch, filter_patch_test], "test"
-    )
-    test = take_subset(test, 300, "test")
-    dev = apply_filters(
-        dev, [filter_problem_statement, filter_patch, filter_patch_test], "dev"
-    )
-    dset = DatasetDict({"dev": dev, "test": test})
-    # Save the filtered dataset to disk
-    dset.save_to_disk("SWE-bench_lite")
-    print("Saved to SWE-bench_lite.")
+    try:
+        print(f"Loading local dataset from {data_files} in streaming mode...")
+        dataset_stream = load_dataset('json', data_files=data_files, streaming=True)
+
+        # If it's a DatasetDict, get the main split
+        if isinstance(dataset_stream, IterableDatasetDict):
+            # Get the first available split (usually 'train')
+            split_name = list(dataset_stream.keys())[0]
+            dataset_stream = dataset_stream[split_name]
+            print(f"Using split: {split_name}")
+
+        print("Loaded dataset in streaming mode.")
+
+        # Apply filters to streaming dataset
+        filtered_stream = apply_filters_streaming(
+            dataset_stream,
+            [filter_problem_statement, filter_patch, filter_patch_test],
+            "dataset"
+        )
+
+        subset = take_subset_streaming(filtered_stream, 1000, "total", seed=42)
+
+        # Save as JSONL
+        dataset = Dataset.from_list(subset)
+        base_name = os.path.splitext(os.path.basename(data_files))[0]
+        output_file = f"{base_name}_lite.jsonl"
+        dataset.to_json(output_file)
+
+        print(f"Saved lite dataset to {output_file}")
+
+    except Exception as e:
+        print(f"Error loading local dataset: {e}")
+
