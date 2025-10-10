@@ -154,6 +154,19 @@ def leq_n_code_lines(patch_text: str, n: int = 25) -> bool:
             lines += hunk.removed
     return lines <= n
 
+def geq_n_code_lines(patch_text: str, n: int = 100) -> bool:
+    """
+    Returns True if the patch has at least n lines of code changed.
+    """
+    lines = 0
+    patch = PatchSet(patch_text)
+    for file in patch:
+        for hunk in file:
+            lines += hunk.added
+            lines += hunk.removed
+    return lines >= n
+
+
 
 def leq_n_files(patch_text: str, n: int = 1) -> bool:
     """
@@ -161,6 +174,13 @@ def leq_n_files(patch_text: str, n: int = 1) -> bool:
     """
     patch = PatchSet(patch_text)
     return len(patch.modified_files) <= n
+
+def geq_n_files(patch_text: str, n: int = 1) -> bool:
+    """
+    Returns True if the patch has at least n files.
+    """
+    patch = PatchSet(patch_text)
+    return len(patch.modified_files) >= n
 
 
 def leq_n_hunks(patch_text: str, n: int = 3) -> bool:
@@ -170,6 +190,14 @@ def leq_n_hunks(patch_text: str, n: int = 3) -> bool:
     patch = PatchSet(patch_text)
     num_hunks = sum([len([h for h in f]) for f in patch.modified_files])
     return num_hunks <= n and num_hunks > 0
+
+def geq_n_hunks(patch_text: str, n: int = 3) -> bool:
+    """
+    Returns True if the patch has at least n hunks.
+    """
+    patch = PatchSet(patch_text)
+    num_hunks = sum([len([h for h in f]) for f in patch.modified_files])
+    return num_hunks >= n and num_hunks > 0
 
 
 def leq_n_words(text: str, n: int = 50) -> bool:
