@@ -29,13 +29,57 @@ def get_changed_files_from_patch(patch_text):
     return [f.path for f in patch if f.path.endswith('.py')]
 
 
-def run_tests_and_get_report(docker_image_tag, files_to_check):
+def check_files_exist_in_container(docker_image_tag, files_to_check):
+    """
+    Check which files exist in the docker container and return only the existing ones.
+    """
+    if not files_to_check:
+        return []
+
+    existing_files = []
+
+    for file_path in files_to_check:
+        try:
+            # Check if file exists in container
+            command = [
+                "docker", "run", "--rm",
+                docker_image_tag,
+                "test", "-f", file_path
+            ]
+
+            result = subprocess.run(
+                command,
+                capture_output=True,
+                text=True,
+            )
+
+            if result.returncode == 0:
+                existing_files.append(file_path)
+            else:
+                print(f"  File does not exist in container: {file_path}")
+
+        except Exception as e:
+            print(f"  Error checking file {file_path}: {e}")
+
+    return existing_files
+
+def run_tests_and_get_report(docker_image_tag, files_to_check, timeout=None):
     """
     Runs pytest inside a docker container, generates a JUnit XML report,
     and returns the path to the report file.
     """
     if not files_to_check:
         return None
+
+    # Check which files actually exist in the container
+    existing_files = check_files_exist_in_container(docker_image_tag, files_to_check)
+
+    if not existing_files:
+        print(f"  No test files exist in container for {docker_image_tag}")
+        return None
+
+    if len(existing_files) != len(files_to_check):
+        print(f"  Using {len(existing_files)} existing files out of {len(files_to_check)} requested")
 
     try:
         # Create a temporary directory to store the report
@@ -48,10 +92,15 @@ def run_tests_and_get_report(docker_image_tag, files_to_check):
             "docker", "run", "--rm",
             "-v", f"{tmpdir}:/tmp",
             docker_image_tag,
-            "pytest", "-o", "junit_family='xunit1'", f"--junitxml={container_report_path}"
-        ] + files_to_check
+            "pytest", "-o", "junit_family=xunit1", f"--junitxml={container_report_path}"
+        ]
 
-        print(f"  Running command: {' '.join(command)}")
+        if timeout:
+            command.extend(["--timeout", str(timeout)])
+
+        command.extend(existing_files)  # Use existing_files instead of files_to_check
+
+        # print(f"  Running command: {' '.join(command)}")
 
         # We don't check for success because we want the report even if tests fail
         subprocess.run(
@@ -73,7 +122,7 @@ def run_tests_and_get_report(docker_image_tag, files_to_check):
             os.rmdir(tmpdir)
         return None
 
-def apply_patch_and_run_tests(docker_image_tag, patch, test_patch, files_to_check):
+def apply_patch_and_run_tests(docker_image_tag, patch, test_patch, files_to_check, timeout=None):
     """
     Applies a test patch inside a docker container and runs pytest to get a JUnit XML report.
     """
@@ -82,6 +131,10 @@ def apply_patch_and_run_tests(docker_image_tag, patch, test_patch, files_to_chec
 
     if not files_to_check:
         return None, None
+
+        tmpdir = None
+    host_report_path_test_patch = None
+    host_report_path_patch = None
 
     try:
         # Create a temporary directory to store the patch and report
@@ -102,12 +155,14 @@ def apply_patch_and_run_tests(docker_image_tag, patch, test_patch, files_to_chec
         with open(patch_file_path, 'w') as f:
             f.write(patch)
 
+        timeout_arg = f" --timeout {timeout}" if timeout else ""
+
         command_test_patch = [
             "docker", "run", "--rm",
             "-v", f"{tmpdir}:/tmp",
             docker_image_tag,
             "bash", "-c",
-            f"cd /app && git apply /tmp/test_patch.diff && pytest -o junit_family='xunit1' --junitxml={container_report_path_test_patch} {' '.join(files_to_check)}"
+            f"cd /app && git apply /tmp/test_patch.diff && pytest -o junit_family=xunit1{timeout_arg} --junitxml={container_report_path_test_patch} {' '.join(files_to_check)}"
         ]
 
         command_patch = [
@@ -115,7 +170,7 @@ def apply_patch_and_run_tests(docker_image_tag, patch, test_patch, files_to_chec
             "-v", f"{tmpdir}:/tmp",
             docker_image_tag,
             "bash", "-c",
-            f"cd /app && git apply /tmp/test_patch.diff && git apply /tmp/patch.diff && pytest -o junit_family='xunit1' --junitxml={container_report_path_patch} {' '.join(files_to_check)}"
+            f"cd /app && git apply /tmp/test_patch.diff && git apply /tmp/patch.diff && pytest -o junit_family=xunit1{timeout_arg} --junitxml={container_report_path_patch} {' '.join(files_to_check)}"
         ]
 
         # We don't check for success because we want the report even if tests fail
@@ -135,21 +190,15 @@ def apply_patch_and_run_tests(docker_image_tag, patch, test_patch, files_to_chec
             return host_report_path_test_patch, host_report_path_patch
         else:
             # Cleanup if report was not created
-            if os.path.exists(host_report_path_test_patch):
-                os.remove(host_report_path_test_patch)
-            if os.path.exists(host_report_path_patch):
-                os.remove(host_report_path_patch)
-            os.rmdir(tmpdir)
+            import shutil
+            shutil.rmtree(tmpdir)
             return None, None
     except Exception as e:
         print(f"  Error applying patch and running pytest for {docker_image_tag}: {e}")
         # Ensure cleanup happens on error too
-        if 'tmpdir' in locals() and os.path.exists(tmpdir):
-            if os.path.exists(host_report_path_test_patch):
-                os.remove(host_report_path_test_patch)
-            if os.path.exists(host_report_path_patch):
-                os.remove(host_report_path_patch)
-            os.rmdir(tmpdir)
+        if tmpdir and os.path.exists(tmpdir):
+            import shutil
+            shutil.rmtree(tmpdir)
         return None, None
 
 def parse_junit_xml_report(report_path):
@@ -217,24 +266,15 @@ def should_process_instance(instance_id):
     # If a whitelist is defined, only process instances in the whitelist.
     white_list = [
         # "some_instance_id_to_exclusively_process"
-
     ]
     if white_list and instance_id not in white_list:
         return False
 
-    if instance_id.startswith("PrefectHQ__ControlFlow"):
-        return True
-
     # If a skip list is defined, do not process instances in the skip list.
     skip_list = [
-        "hpcaitech__ColossalAI-2444",
-        "hpcaitech__ColossalAI-4479",
-        "hpcaitech__ColossalAI-3987",
-        "hpcaitech__ColossalAI-4080",
-        "hpcaitech__ColossalAI-4471",
-        "hpcaitech__ColossalAI-6059",
     ]
-    if instance_id in skip_list:
+
+    if skip_list and instance_id in skip_list:
         return False
 
     return True
@@ -271,6 +311,12 @@ if __name__ == "__main__":
         default=None,
         help="Limit the number of instances to process."
     )
+    parser.add_argument(
+        "--timeout",
+        type=int,
+        default=None,
+        help="Timeout for pytest runs in seconds."
+    )
 
     args = parser.parse_args()
 
@@ -285,13 +331,12 @@ if __name__ == "__main__":
             break
 
         if not should_process_instance(instance_id):
-            print(f"  Skipping instance ID: {instance_id}")
+            # print(f"  Skipping instance ID: {instance_id}")
             count += 1
             continue
 
         changed_files = get_changed_files_from_patch(test_patch)
         print(f"Instance ID: {instance_id}")
-        print(f"  Changed test files: {changed_files}")
 
         build_context_dir = os.path.join(args.dockerfile_dir, instance_id)
 
@@ -306,12 +351,35 @@ if __name__ == "__main__":
                 count += 1
                 continue
 
-            print(f"  Copying {build_context_dir} to {args.work_dir}")
             # Ensure the base of the destination exists
             os.makedirs(args.work_dir, exist_ok=True)
-            rsync_command = ["rsync", "-a", "--exclude", "*_docker_image.tar", f"{build_context_dir}/", os.path.join(args.work_dir, instance_id)]
-            subprocess.run(rsync_command, check=True)
-            build_context_dir = os.path.join(args.work_dir, instance_id)
+
+            try:
+                # print(f"  Copying {build_context_dir} to {args.work_dir}")
+                rsync_command = ["rsync", "-a", "--exclude", "*_docker_image.tar", f"{build_context_dir}/", os.path.join(args.work_dir, instance_id)]
+                result = subprocess.run(rsync_command, check=True, capture_output=True, text=True)
+                build_context_dir = os.path.join(args.work_dir, instance_id)
+            except subprocess.CalledProcessError as e:
+                print(f"  ❌ Rsync failed for {instance_id}: {e}")
+                print(f"     Command: {' '.join(rsync_command)}")
+                print(f"     Error output: {e.stderr}")
+
+                # Try fallback to cp if rsync fails
+                try:
+                    print(f"  🔄 Falling back to cp for {instance_id}")
+                    dest_dir = os.path.join(args.work_dir, instance_id)
+                    os.makedirs(dest_dir, exist_ok=True)
+                    cp_command = ["cp", "-r", f"{build_context_dir}/", dest_dir]
+                    subprocess.run(cp_command, check=True)
+                    build_context_dir = dest_dir
+                except subprocess.CalledProcessError as cp_error:
+                    print(f"  ❌ Copy also failed for {instance_id}: {cp_error}")
+                    count += 1
+                    continue
+            except Exception as e:
+                print(f"  ❌ Unexpected error copying {instance_id}: {e}")
+                count += 1
+                continue
 
         dockerfile_path = find_dockerfile(build_context_dir)
         if dockerfile_path:
@@ -323,31 +391,44 @@ if __name__ == "__main__":
                 docker_build_command.append("--no-cache")
 
             print(f"  Building docker image: {' '.join(docker_build_command)}")
-            subprocess.run(docker_build_command, check=True)
+
+            try:
+                result = subprocess.run(docker_build_command, check=True, capture_output=True, text=True)
+                print(f"  ✅ Docker image built successfully: {docker_image_tag}")
+            except subprocess.CalledProcessError as e:
+                print(f"  ❌ Docker build failed for {instance_id}: {e}")
+                print(f"     Command: {' '.join(docker_build_command)}")
+                if e.stdout:
+                    print(f"     Stdout: {e.stdout}")
+                if e.stderr:
+                    print(f"     Stderr: {e.stderr}")
+
+                count += 1
+                continue
+            except Exception as e:
+                print(f"  ❌ Unexpected error building docker image for {instance_id}: {e}")
+                count += 1
+                continue
+
+            print(f"  Changed test files: {' '.join(changed_files)}")
 
             # Step 1: Run tests at base commit and get report
-            report_path = run_tests_and_get_report(docker_image_tag, changed_files)
+            report_path = run_tests_and_get_report(docker_image_tag, changed_files, args.timeout)
             passed_base, failed_base = [], []
             if report_path:
                 passed_base, failed_base = parse_junit_xml_report(report_path)
                 print(f"  Passed tests: {len(passed_base)}")
                 print(f"  Failed tests: {len(failed_base)}")
-                # if failed_base:
-                #     for f in failed_base:
-                #         print(f"    {f}")
             else:
                 print("  Could not generate or find test report.")
 
             # Step 2: Apply test patch and rerun tests and get report
-            report_path_after_test_patch, report_path_after_patch = apply_patch_and_run_tests(docker_image_tag, patch, test_patch, changed_files)
+            report_path_after_test_patch, report_path_after_patch = apply_patch_and_run_tests(docker_image_tag, patch, test_patch, changed_files, args.timeout)
             passed_test_patch, failed_test_patch = [], []
             if report_path_after_test_patch:
                 passed_test_patch, failed_test_patch = parse_junit_xml_report(report_path_after_test_patch)
                 print(f"  Passed tests after test patch: {len(passed_test_patch)}")
                 print(f"  Failed tests after test patch: {len(failed_test_patch)}")
-                # if failed_test_patch:
-                #     for f in failed_test_patch:
-                #         print(f"    {f}")
             else:
                 print("  Could not generate or find test report after test patch.")
 
@@ -356,23 +437,14 @@ if __name__ == "__main__":
                 passed_patch, failed_patch = parse_junit_xml_report(report_path_after_patch)
                 print(f"  Passed tests after patch: {len(passed_patch)}")
                 print(f"  Failed tests after patch: {len(failed_patch)}")
-                # if failed_patch:
-                #     for f in failed_patch:
-                #         print(f"    {f}")
             else:
                 print("  Could not generate or find test report after patch.")
 
             # Step 3: Gather P2P and F2P tests
             p2p_tests = set(passed_base) & set(passed_test_patch) & set(passed_patch)
-            print(f"  p2p_tests (passed in all 3 runs): {len(p2p_tests)}")
-            for test in sorted(list(p2p_tests)):
-                print(f"    {test}")
 
             failed_test_patch_names = {t.split(' - ')[0] for t in failed_test_patch}
             f2p_tests = failed_test_patch_names & set(passed_patch)
-            print(f"  f2p_tests (failed after test patch, passed after patch): {len(f2p_tests)}")
-            for test in sorted(list(f2p_tests)):
-                print(f"    {test}")
 
             if args.work_dir:
                 output_dir = os.path.join(args.work_dir, instance_id)
