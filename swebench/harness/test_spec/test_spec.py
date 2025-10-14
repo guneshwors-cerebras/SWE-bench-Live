@@ -237,7 +237,7 @@ def make_test_spec(
         log_parser_map = {
             "pytest": parse_log_pytest,
         }
-        log_parser = log_parser_map[instance["log_parser"]]  
+        log_parser = log_parser_map[instance["log_parser"]]
 
     return TestSpec(
         instance_id=instance_id,

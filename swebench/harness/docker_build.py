@@ -5,6 +5,7 @@ import docker.errors
 import logging
 import sys
 import traceback
+import os
 
 from pathlib import Path
 
@@ -359,6 +360,93 @@ def build_instance_images(
     return successful, failed
 
 
+def get_image_tar_dir():
+    """Get the directory for storing Docker image tar files from environment variable."""
+    tar_dir = os.environ.get('DOCKER_IMAGE_TAR_DIR')
+    if (tar_dir):
+        tar_path = Path(tar_dir)
+        tar_path.mkdir(parents=True, exist_ok=True)
+        return tar_path
+    return None
+
+def save_image_to_tar_and_remove(client: docker.DockerClient, image_name: str, logger=None):
+    """Save a Docker image to tar file and remove from local storage."""
+    tar_dir = get_image_tar_dir()
+    if not tar_dir:
+        return False
+
+    # Create safe filename from image name
+    safe_name = image_name.replace(":", "_").replace("/", "_")
+    tar_file = tar_dir / f"{safe_name}.tar"
+
+    try:
+        if logger:
+            logger.info(f"Saving image {image_name} to {tar_file}")
+
+        # Save image to tar using docker save
+        image = client.images.get(image_name)
+        with open(tar_file, 'wb') as f:
+            for chunk in image.save(named=True):
+                f.write(chunk)
+
+        # Remove the image from local Docker storage
+        remove_image(client, image_name, logger)
+
+        if logger:
+            logger.info(f"Image {image_name} saved to tar and removed from local storage")
+        return True
+
+    except Exception as e:
+        if logger:
+            logger.error(f"Failed to save image {image_name} to tar: {e}")
+        return False
+
+def check_image_exists_docker_or_tar(client: docker.DockerClient, image_name: str):
+    """Check if image exists in Docker or as tar file."""
+    # Check if image exists in Docker
+    try:
+        client.images.get(image_name)
+        return True
+    except docker.errors.ImageNotFound:
+        pass
+
+    # Check if tar file exists
+    tar_dir = get_image_tar_dir()
+    if tar_dir:
+        safe_name = image_name.replace(":", "_").replace("/", "_")
+        tar_file = tar_dir / f"{safe_name}.tar"
+        return tar_file.exists()
+
+    return False
+
+def load_image_from_tar(client: docker.DockerClient, image_name: str, logger=None):
+    """Load a Docker image from tar file if it exists."""
+    tar_dir = get_image_tar_dir()
+    if not tar_dir:
+        return False
+
+    safe_name = image_name.replace(":", "_").replace("/", "_")
+    tar_file = tar_dir / f"{safe_name}.tar"
+
+    if not tar_file.exists():
+        return False
+
+    try:
+        if logger:
+            logger.info(f"Loading image {image_name} from {tar_file}")
+
+        with open(tar_file, 'rb') as f:
+            client.images.load(f.read())
+
+        if logger:
+            logger.info(f"Image {image_name} loaded from tar")
+        return True
+
+    except Exception as e:
+        if logger:
+            logger.error(f"Failed to load image {image_name} from tar: {e}")
+        return False
+
 def build_instance_image(
     test_spec: TestSpec,
     client: docker.DockerClient,
@@ -392,25 +480,22 @@ def build_instance_image(
     try:
         env_image = client.images.get(env_image_name)
     except docker.errors.ImageNotFound as e:
-        raise BuildImageError(
-            test_spec.instance_id,
-            f"Environment image {env_image_name} not found for {test_spec.instance_id}",
-            logger,
-        ) from e
+        _, env_failed = build_env_images(client, [test_spec], force_rebuild=False, max_workers=1)
+        if len(env_failed) > 0:
+            raise BuildImageError(
+                test_spec.instance_id,
+                f"Environment image {env_image_name} not found and failed to build for {test_spec.instance_id}",
+                logger,
+            ) from e
     logger.info(
         f"Environment image {env_image_name} found for {test_spec.instance_id}\n"
         f"Building instance image {image_name} for {test_spec.instance_id}"
     )
 
-    # Check if the instance image already exists
-    image_exists = False
-    try:
-        client.images.get(image_name)
-        image_exists = True
-    except docker.errors.ImageNotFound:
-        pass
+    # Check if the instance image already exists (Docker or tar)
+    image_exists = check_image_exists_docker_or_tar(client, image_name)
 
-    # Build the instance image
+    # Build the instance image if it doesn't exist
     if not image_exists:
         build_image(
             image_name=image_name,
@@ -423,10 +508,15 @@ def build_instance_image(
             build_dir=build_dir,
             nocache=nocache,
         )
+
+        # If tar storage is configured, save to tar and remove from Docker
+        if get_image_tar_dir():
+            save_image_to_tar_and_remove(client, image_name, logger)
+
     else:
         logger.info(f"Image {image_name} already exists, skipping build.")
 
-    if new_logger:
+    if logger is not None:
         close_logger(logger)
 
 

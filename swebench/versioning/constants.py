@@ -19,6 +19,9 @@ MAP_REPO_TO_VERSION_PATHS = {
     "scikit-learn/scikit-learn": ["sklearn/__init__.py"],
     "sphinx-doc/sphinx": ["sphinx/__init__.py"],
     "sympy/sympy": ["sympy/release.py", "sympy/__init__.py"],
+    "fastapi/fastapi": ["fastapi/__init__.py"],
+    "yaml/pyyaml": ["lib3/yaml/__init__.py", "lib/yaml/__init__.py"],
+    "ytdl-org/youtube-dl": ["youtube_dl/version.py"],
 }
 
 # Cosntants - Task Instance Version Regex Pattern
@@ -38,6 +41,9 @@ MAP_REPO_TO_VERSION_PATTERNS = {
         "scikit-learn/scikit-learn",
         "sphinx-doc/sphinx",
         "sympy/sympy",
+        "fastapi/fastapi",
+        "yaml/pyyaml",
+        "ytdl-org/youtube-dl",
     ]
 }
 MAP_REPO_TO_VERSION_PATTERNS.update(

@@ -902,6 +902,104 @@ SPECS_PYDICOM.update(
 
 SPECS_HUMANEVAL = {k: {"python": "3.9", "test_cmd": "python"} for k in ["1.0"]}
 
+SPECS_FASTAPI = {
+    k: {
+        "python": "3.9",
+        "test_cmd": "PYTHONPATH=./docs/src " + TEST_PYTEST,
+        "install": "python -m pip install -e .[all,test]",
+
+    } for k in ["0.26", "0.29", "0.35", "0.47", "0.62", "0.63", "0.64", "0.65", "0.66", "0.67", "0.68"]
+}
+
+SPECS_TRANSFORMERS = {
+    k: {
+        "python": "3.9",
+        "pre_install": [
+            "apt-get update && apt-get install -y pkg-config libavformat-dev libavcodec-dev libavdevice-dev libavutil-dev libswscale-dev libswresample-dev libavfilter-dev",
+            "echo 'cython<3.0' > /tmp/constraints.txt && PIP_CONSTRAINT=/tmp/constraints.txt pip install av==9.2.0",
+        ],
+        "install": "python -m pip install -e .[dev]",
+        "test_cmd": TEST_PYTEST,
+    }
+    for k in [
+        "2.7",
+        "4.0",
+        "4.1",
+        "4.10",
+        "4.11",
+        "4.12",
+        "4.13",
+        "4.14",
+        "4.15",
+        "4.16",
+        "4.17",
+        "4.18",
+        "4.19",
+        "4.2",
+        "4.20",
+        "4.21",
+        "4.22",
+        "4.23",
+        "4.24",
+        "4.25",
+        "4.26",
+        "4.27",
+        "4.28",
+        "4.29",
+        "4.3",
+        "4.3",
+        "4.30",
+        "4.31",
+        "4.32",
+        "4.33",
+        "4.34",
+        "4.35",
+        "4.36",
+        "4.37",
+        "4.38",
+        "4.39",
+        "4.4",
+        "4.40",
+        "4.41",
+        "4.42",
+        "4.43",
+        "4.44",
+        "4.45",
+        "4.46",
+        "4.47",
+        "4.48",
+        "4.49",
+        "4.5",
+        "4.50",
+        "4.51",
+        "4.52",
+        "4.53",
+        "4.54",
+        "4.55",
+        "4.56",
+        "4.57",
+    ]
+}
+
+SPECS_YOUTUBE_DL = {
+    k: {
+        "python": "3.9",
+        "install": "python -m pip install -e .",
+        "pip_packages": ["pytest"],
+        "test_cmd": TEST_PYTEST,
+    }
+    for k in [
+        "2016.05",
+        "2017.04",
+        "2018.10",
+        "2019.11",
+        "2021.12",
+    ]
+
+}
+
+
+
 # Constants - Task Instance Instllation Environment
 MAP_REPO_VERSION_TO_SPECS_PY = {
     "astropy/astropy": SPECS_ASTROPY,
@@ -924,6 +1022,9 @@ MAP_REPO_VERSION_TO_SPECS_PY = {
     "sqlfluff/sqlfluff": SPECS_SQLFLUFF,
     "swe-bench/humaneval": SPECS_HUMANEVAL,
     "sympy/sympy": SPECS_SYMPY,
+    "fastapi/fastapi": SPECS_FASTAPI,
+    "huggingface/transformers": SPECS_TRANSFORMERS,
+    "ytdl-org/youtube-dl": SPECS_YOUTUBE_DL,
 }
 
 # Constants - Repository Specific Installation Instructions
@@ -943,6 +1044,7 @@ MAP_REPO_TO_REQS_PATHS = {
     "pyvista/pyvista": ["requirements_test.txt", "requirements.txt"],
     "sqlfluff/sqlfluff": ["requirements_dev.txt"],
     "sympy/sympy": ["requirements-dev.txt", "requirements-test.txt"],
+    "fastapi/fastapi": ["requirements.txt", "requirements-tests.txt"],
 }
 
 

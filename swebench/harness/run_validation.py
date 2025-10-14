@@ -86,7 +86,7 @@ def get_p2p_f2p(
         post_status = post_test_map.get(test, None)
         if pre_status == TestStatus.SKIPPED.value or post_status == TestStatus.SKIPPED.value:
             continue
-        
+
         if is_fail(pre_status) and is_pass(post_status):
             fail2pass.append(test)
         elif is_pass(pre_status) and is_pass(post_status):
@@ -351,7 +351,7 @@ def run_instances(
                 instances_map[test_spec.instance_id],
                 test_spec,
                 predictions[test_spec.instance_id],
-                False,
+                clean,
                 force_rebuild,
                 client,
                 run_id,
