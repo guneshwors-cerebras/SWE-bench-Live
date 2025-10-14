@@ -44,6 +44,7 @@ from swebench.harness.docker_build import (
     BuildImageError,
     build_container,
     build_env_images,
+    get_image_tar_dir,
     close_logger,
     setup_logger,
 )
@@ -298,6 +299,18 @@ def run_instance(
     finally:
         # Remove instance container + image, close logger
         cleanup_container(client, container, logger)
+
+         # Save the image to tar if get_image_tar_dir is set
+        image_tar_dir = get_image_tar_dir()
+        if image_tar_dir:
+            image_tar_path = image_tar_dir / f"{test_spec.instance_image_key}.tar"
+            with open(image_tar_path, "wb") as f:
+                for chunk in client.api.get_image(
+                    test_spec.instance_image_key
+                ):
+                    f.write(chunk)
+            logger.info(f"Saved image to {image_tar_path}")
+
         if rm_image:
             remove_image(client, test_spec.instance_image_key, logger)
         close_logger(logger)
