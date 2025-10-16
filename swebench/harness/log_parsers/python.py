@@ -291,4 +291,5 @@ MAP_REPO_TO_PARSER_PY = {
     "sympy/sympy": parse_log_sympy,
     "ytdl-org/youtube-dl": parse_log_pytest,
     "fastapi/fastapi": parse_log_pytest,
+    "huggingface/transformers": parse_log_pytest,
 }

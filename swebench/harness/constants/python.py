@@ -908,7 +908,7 @@ SPECS_FASTAPI = {
         "test_cmd": "PYTHONPATH=./docs/src " + TEST_PYTEST,
         "install": "python -m pip install -e .[all,test]",
 
-    } for k in ["0.26", "0.29", "0.35", "0.47", "0.62", "0.63", "0.64", "0.65", "0.66", "0.67", "0.68"]
+    } for k in ["0.26", "0.29", "0.35", "0.46", "0.47", "0.55", "0.62", "0.63", "0.64", "0.65", "0.66", "0.67", "0.68"]
 }
 
 SPECS_TRANSFORMERS = {
@@ -916,6 +916,7 @@ SPECS_TRANSFORMERS = {
         "python": "3.9",
         "pre_install": [
             "apt-get update && apt-get install -y pkg-config libavformat-dev libavcodec-dev libavdevice-dev libavutil-dev libswscale-dev libswresample-dev libavfilter-dev",
+            "pip install torch torchvision torchaudio torchcodec --index-url https://download.pytorch.org/whl/cpu",
             "echo 'cython<3.0' > /tmp/constraints.txt && PIP_CONSTRAINT=/tmp/constraints.txt pip install av==9.2.0",
         ],
         "install": "python -m pip install -e .[dev]",
