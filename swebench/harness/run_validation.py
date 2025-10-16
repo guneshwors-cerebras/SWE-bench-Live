@@ -55,6 +55,7 @@ from swebench.harness.modal_eval import (
     validate_modal_credentials,
 )
 from swebench.harness.test_spec.test_spec import make_test_spec, TestSpec
+from swebench.harness.test_spec.utils import get_test_cmds
 from swebench.harness.utils import (
     EvaluationError,
     load_swebench_dataset,
@@ -273,6 +274,7 @@ def run_instance(
             json.dump(
                 {
                     **instance,
+                    "test_cmds": get_test_cmds(instance),
                     FAIL_TO_PASS: fail2pass,
                     PASS_TO_PASS: pass2pass,
                 },
@@ -280,6 +282,52 @@ def run_instance(
                 indent=4,
             )
             logger.info(f"Instance for {instance_id} written to {f.name}")
+
+        # Save the image to tar if get_image_tar_dir is set
+        image_tar_dir = get_image_tar_dir()
+        if image_tar_dir:
+            # Reset to the base commit
+            container.exec_run(
+                f"git reset --hard {instance['base_commit']}"
+            )
+            # Copy instance.json, patch and test patch to the container before saving the image
+            instance_json_file = log_dir / "instance.json"
+            copy_to_container(container, instance_json_file, PurePosixPath("/docker_metadata/dataset_row.json"))
+
+            with open(log_dir / "main.patch", "w") as f:
+                f.write(instance["patch"])
+            with open(log_dir / "test.patch", "w") as f:
+                f.write(instance["test_patch"])
+
+            copy_to_container(container, log_dir / "main.patch", PurePosixPath("/docker_metadata/main.patch"))
+            copy_to_container(container, log_dir / "test.patch", PurePosixPath("/docker_metadata/test.patch"))
+
+            # Also copy fail2pass and pass2pass lists
+            with open(log_dir / "fail2pass.json", "w") as f:
+                json.dump(fail2pass, f, indent=4)
+            with open(log_dir / "pass2pass.json", "w") as f:
+                json.dump(pass2pass, f, indent=4)
+
+            copy_to_container(container, log_dir / "fail2pass.json", PurePosixPath("/test_metadata/fail2pass.json"))
+            copy_to_container(container, log_dir / "pass2pass.json", PurePosixPath("/test_metadata/pass2pass.json"))
+
+            # Commit the changes to create a new image and then save to tar
+            repo, tag = test_spec.instance_image_key.rsplit(":", 1)
+            container.commit(repository=repo, tag=tag)
+
+            image_tar_path = image_tar_dir / f"{test_spec.instance_image_key}.tar"
+
+            try:
+                # Get the updated image and save to tar
+                img = client.images.get(test_spec.instance_image_key)
+                with open(image_tar_path, 'wb') as f:
+                    for chunk in img.save(named=True):
+                        f.write(chunk)
+
+                logger.info(f"Successfully saved image to {image_tar_path}")
+
+            except Exception as e:
+                logger.error(f"Failed to save image to tar: {e}")
 
     except EvaluationError as e:
         error_msg = traceback.format_exc()
@@ -299,18 +347,6 @@ def run_instance(
     finally:
         # Remove instance container + image, close logger
         cleanup_container(client, container, logger)
-
-         # Save the image to tar if get_image_tar_dir is set
-        image_tar_dir = get_image_tar_dir()
-        if image_tar_dir:
-            image_tar_path = image_tar_dir / f"{test_spec.instance_image_key}.tar"
-            with open(image_tar_path, "wb") as f:
-                for chunk in client.api.get_image(
-                    test_spec.instance_image_key
-                ):
-                    f.write(chunk)
-            logger.info(f"Saved image to {image_tar_path}")
-
         if rm_image:
             remove_image(client, test_spec.instance_image_key, logger)
         close_logger(logger)
@@ -343,7 +379,7 @@ def run_instances(
         run_id (str): Run ID
         timeout (int): Timeout for running tests
     """
-    client = docker.from_env()
+    client = docker.from_env(timeout=1800)
     instances_map = {i[KEY_INSTANCE_ID]: i for i in instances}
     test_specs = list(
         map(
