@@ -354,6 +354,12 @@ def run_instances(
         )
     )
 
+    # Build environment images
+    _, env_failed = build_env_images(client, test_specs, force_rebuild=force_rebuild, max_workers=max_workers)
+    if env_failed:
+        print(f"Failed to build {len(env_failed)} environment images, exiting...")
+        return
+
     todo_specs = test_specs
 
     # run instances in parallel

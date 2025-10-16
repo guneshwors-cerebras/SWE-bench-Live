@@ -402,13 +402,11 @@ def build_instance_image(
     try:
         env_image = client.images.get(env_image_name)
     except docker.errors.ImageNotFound as e:
-        _, env_failed = build_env_images(client, [test_spec], force_rebuild=False, max_workers=1)
-        if len(env_failed) > 0:
-            raise BuildImageError(
-                test_spec.instance_id,
-                f"Environment image {env_image_name} not found and failed to build for {test_spec.instance_id}",
-                logger,
-            ) from e
+        raise BuildImageError(
+            test_spec.instance_id,
+            f"Environment image {env_image_name} not found and failed to build for {test_spec.instance_id}",
+            logger,
+        ) from e
     logger.info(
         f"Environment image {env_image_name} found for {test_spec.instance_id}\n"
         f"Building instance image {image_name} for {test_spec.instance_id}"
