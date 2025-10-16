@@ -303,13 +303,13 @@ def run_instance(
             copy_to_container(container, log_dir / "test.patch", PurePosixPath("/docker_metadata/test.patch"))
 
             # Also copy fail2pass and pass2pass lists
-            with open(log_dir / "fail2pass.json", "w") as f:
+            with open(log_dir / "fail_to_pass.json", "w") as f:
                 json.dump(fail2pass, f, indent=4)
-            with open(log_dir / "pass2pass.json", "w") as f:
+            with open(log_dir / "pass_to_pass.json", "w") as f:
                 json.dump(pass2pass, f, indent=4)
 
-            copy_to_container(container, log_dir / "fail2pass.json", PurePosixPath("/test_metadata/fail2pass.json"))
-            copy_to_container(container, log_dir / "pass2pass.json", PurePosixPath("/test_metadata/pass2pass.json"))
+            copy_to_container(container, log_dir / "fail_to_pass.json", PurePosixPath("/test_metadata/fail_to_pass.json"))
+            copy_to_container(container, log_dir / "pass_to_pass.json", PurePosixPath("/test_metadata/pass_to_pass.json"))
 
             # Commit the changes to create a new image and then save to tar
             repo, tag = test_spec.instance_image_key.rsplit(":", 1)
